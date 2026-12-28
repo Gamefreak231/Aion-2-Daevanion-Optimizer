@@ -212,6 +212,18 @@ body>header.arc-header{width:calc(100% - var(--bar,0px));margin-left:max(0px,cal
  #out .headC b{grid-column:1/-1}
 }
 @container (min-width:536px){#out .sourcesC,#out .shortC{display:none}}
+#combo [data-passive]{cursor:grab;user-select:none;-webkit-user-select:none}
+#combo [data-passive] img,#combo .gripP{touch-action:none;-webkit-user-drag:none}
+#combo .gripP{display:inline-block;width:15px;height:26px;flex:none;background:radial-gradient(circle,currentColor 1.3px,transparent 1.6px) center/6px 6px;color:var(--muted);clip-path:inset(3px 1.6px)}
+#combo [data-passive]:hover .gripP{color:var(--gold)}
+#combo .dragIcon{display:flex;align-items:center;gap:4px}
+#combo .skillrow.passiveRow{grid-template-columns:50px 51px minmax(0,1fr) auto}
+@media(max-width:570px){#combo .skillrow.passiveRow{grid-template-columns:50px 51px minmax(0,1fr)}}
+#combo .dragSource{opacity:.33}
+#combo .dropAbove{box-shadow:inset 0 3px var(--mint)}
+#combo .dropBelow{box-shadow:inset 0 -3px var(--mint)}
+#combo .dragGhost{display:flex;align-items:center;gap:10px;padding:0 12px;position:fixed;pointer-events:none;z-index:1000;background:var(--panel);border:1px solid var(--mint);border-radius:8px;box-shadow:0 6px 18px #0008;color:var(--mint);font-size:13px}
+#combo .dragGhost img{width:24px;height:24px}
 </style>
 <main id="combo" hidden><div class="wrap">
 <div class="flex bar"><label>Daevanion points <input id="cp" type="number" min="0" max="9999" value="416"></label><label>Active base <input id="ca" type="number" min="0" max="20" value="10"></label><button class="push" id="exportSkills">Export skills</button><button id="importSkills">Import skills</button><button id="clearT">Clear targets</button><button id="clearG">Clear gear</button></div>
@@ -220,7 +232,7 @@ body>header.arc-header{width:calc(100% - var(--bar,0px));margin-left:max(0px,cal
 <p id="shareHint"></p><textarea id="skillText" aria-label="Combined skill settings" spellcheck="false" style="display:block;width:100%;height:min(220px,38vh);resize:none;background:var(--page);border:1px solid var(--line);color:inherit;padding:12px;border-radius:8px;margin-bottom:12px"></textarea>
 <div class="flex"><button id="shareAction" class="on"></button><span id="shareStatus" role="status"></span></div></dialog>
 <div class="cols"><section><div class="flex"><h2>Skill targets</h2><button class="push" id="act">Active</button><button id="pas">Passive</button></div>
-<div id="pbox" hidden><p>Move your most important passives to the top. After active targets, remaining Arcana levels are assigned from top to bottom. +16 is a target, not a requirement. Ignore Board keeps a skill in Arcana without spending extra board points on it. Levels along other routes still count.</p><div class="flex"><label>Board points <input id="pb" type="number" min="0" max="9999" placeholder="All"></label><label>Arcana levels <input id="pa" type="number" min="0" max="54" placeholder="All"></label><button id="allP">All</button></div><p id="balance"></p></div><p id="ahelp">Active targets take priority. Changing them can reassign passive levels. Grey levels cannot fit with your other active targets. Gear adds up to +4 per skill (weapon, guard and two rings). Remove a target with × in Combined build.</p>
+<div id="pbox" hidden><p>Drag passives by the dots or icon to change their priority. After active targets, remaining Arcana levels are assigned from top to bottom. +16 is a target, not a requirement. Ignore Board keeps a skill in Arcana without spending extra board points on it. Levels along other routes still count.</p><div class="flex"><label>Board points <input id="pb" type="number" min="0" max="9999" placeholder="All"></label><label>Arcana levels <input id="pa" type="number" min="0" max="54" placeholder="All"></label><button id="allP">All</button></div><p id="balance"></p></div><p id="ahelp">Active targets take priority. Changing them can reassign passive levels. Grey levels cannot fit with your other active targets. Gear adds up to +4 per skill (weapon, guard and two rings). Remove a target with × in Combined build.</p>
 <div id="pick"></div><p id="saveInfo"></p><button id="next"></button></section>
 <section><div class="flex"><h2>Combined build</h2><button class="push" id="compactView">Show details</button></div>
 <div id="out" aria-live="polite"></div>
@@ -482,7 +494,7 @@ function openCombo(){
  combined=true;$('combo').hidden=false;$('arcPane').hidden=true
  $('arcTab').setAttribute('aria-pressed',false);$('comboTab').setAttribute('aria-pressed',true)
  document.title=$('title').textContent='Combined Optimizer'
- $('version').textContent='AION 2 · COMBINED 0.25'
+ $('version').textContent='AION 2 · COMBINED 0.26'
  initCombo()
 }
 function leaveCombo(){
@@ -574,6 +586,72 @@ function shareSkills(out){
 $('exportSkills').onclick=()=>shareSkills(true)
 $('importSkills').onclick=()=>shareSkills(false)
 $('closeShare').onclick=()=>$('skillDialog').close()
+function gripP(i){
+ return i>=12&&C.t[i]?`<span class="gripP" title="Drag to reorder" aria-hidden="true"></span>`:''
+}
+function dragAttr(i){return i>=12&&C.t[i]?'data-passive="'+i+'"':''}
+let draggingP=false
+$('combo').addEventListener('pointerdown',e=>{
+ const row=e.target.closest('[data-passive]')
+ if(!row||draggingP||!e.isPrimary||e.button!==0||e.target.closest('button,select,input,option'))return
+ if(e.pointerType==='touch'&&!e.target.closest('.gripP,img'))return
+ const pane=$('combo'),list=row.parentElement,rows=[...list.querySelectorAll('[data-passive]')]
+ if(rows.length<2)return
+ const from=rows.indexOf(row),id=+row.dataset.passive,pid=e.pointerId
+ const rect=row.getBoundingClientRect(),offset=e.clientY-rect.top
+ let y=e.clientY,to=from,ghost,anim,done=false
+ const controller=new AbortController(),opts={signal:controller.signal}
+ draggingP=true
+ row.setPointerCapture(pid)
+ function update(){
+  if(!ghost)return
+  ghost.style.top=(y-offset)+'px'
+  const idx=rows.findIndex(r=>y<r.getBoundingClientRect().bottom)
+  const next=idx<0?rows.length-1:idx
+  if(next!==to){
+   rows[to].classList.remove('dropAbove','dropBelow')
+   to=next
+   if(to!==from)rows[to].classList.add(to<from?'dropAbove':'dropBelow')
+  }
+ }
+ function scroll(){
+  if(done)return
+  const box=pane.getBoundingClientRect()
+  const speed=y<box.top+48?Math.max(-15,(y-box.top-48)/3):y>box.bottom-48?Math.min(15,(y-box.bottom+48)/3):0
+  if(speed){pane.scrollTop+=speed;update()}
+  anim=requestAnimationFrame(scroll)
+ }
+ function end(commit){
+  if(done)return
+  done=true;draggingP=false;controller.abort();cancelAnimationFrame(anim)
+  if(row.hasPointerCapture(pid))row.releasePointerCapture(pid)
+  ghost?.remove()
+  row.classList.remove('dragSource')
+  rows[to].classList.remove('dropAbove','dropBelow')
+  if(!commit||!ghost||from===to||!row.isConnected)return
+  const a=C.order.indexOf(id),b=C.order.indexOf(+rows[to].dataset.passive)
+  if(a<0||b<0)return
+  C.order.splice(a,1);C.order.splice(b,0,id)
+  pick();updateC()
+ }
+ row.addEventListener('pointermove',ev=>{
+  if(ev.pointerId!==pid)return
+  y=ev.clientY
+  if(!ghost&&Math.abs(y-e.clientY)>=4){
+   ghost=document.createElement('div')
+   ghost.className='dragGhost'
+   ghost.innerHTML=skillIcon(id)
+   ghost.append(document.createTextNode(db[job.value][id]))
+   ghost.style.left=rect.left+'px';ghost.style.width=rect.width+'px';ghost.style.height=rect.height+'px'
+   pane.append(ghost);row.classList.add('dragSource');anim=requestAnimationFrame(scroll)
+  }
+  update()
+ },opts)
+ row.addEventListener('pointerup',ev=>{if(ev.pointerId===pid){y=ev.clientY;update();end(ev.clientX>=rect.left-40&&ev.clientX<=rect.right+40)}},opts)
+ for(const type of ['pointercancel','lostpointercapture'])row.addEventListener(type,()=>end(false),opts)
+ window.addEventListener('keydown',ev=>{if(ev.key==='Escape')end(false)},opts)
+ window.addEventListener('blur',()=>end(false),opts)
+})
 function passiveOrder(){
  const chosen=C.order.filter(i=>i>=12)
  return [...chosen,...db[job.value].map((_,i)=>i).filter(i=>i>=12&&!C.t[i])]
@@ -593,7 +671,7 @@ function pick(){
  const s=db[job.value][i],index=C.order.indexOf(i)
  const moves=[-1,1].map(d=>`<button data-shift="${d}" data-i="${i}" aria-label="Move ${s} ${d<0?'up':'down'}" ${index<0||!(C.order[index+d]>=12)?'disabled':''}><svg width="13" height="13" viewBox="0 0 16 16" style="transform:rotate(${d===1?180:0}deg)"><path d="M2 10L8 4L14 10" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`).join('')
  const v=C.t[i]||0,max=12+graph.reduce((t,b)=>t+b.nodes.reduce((u,n)=>u+(n.i===i?n.skill.level:0),0),0)
- return `<div class="skillrow passiveRow"><div class="moveP">${moves}</div>${skillIcon(i)}<span>${s}</span><div class="flex"><button data-ignore="${i}" aria-label="Ignore Board for ${s}" aria-pressed="${C.ignoreBoard.includes(i)}" title="Use Arcana without spending extra board points for this skill.">Ignore Board</button><button aria-label="Decrease ${s}" data-i="${i}" data-v="${v-1}" ${v?'':'disabled'}>−</button><select aria-label="${s} bonus" data-i="${i}">${Array.from({length:max+1},(_,x)=>`<option value="${x}" ${v===x?'selected':''}>+${x}</option>`).join('')}</select><button aria-label="Increase ${s}" data-i="${i}" data-v="${v+1}" ${v===max?'disabled':''}>+</button></div></div>`
+ return `<div class="skillrow passiveRow" ${dragAttr(i)}><div class="moveP">${moves}</div><span class="dragIcon">${gripP(i)}${skillIcon(i)}</span><span>${s}</span><div class="flex"><button data-ignore="${i}" aria-label="Ignore Board for ${s}" aria-pressed="${C.ignoreBoard.includes(i)}" title="Use Arcana without spending extra board points for this skill.">Ignore Board</button><button aria-label="Decrease ${s}" data-i="${i}" data-v="${v-1}" ${v?'':'disabled'}>−</button><select aria-label="${s} bonus" data-i="${i}">${Array.from({length:max+1},(_,x)=>`<option value="${x}" ${v===x?'selected':''}>+${x}</option>`).join('')}</select><button aria-label="Increase ${s}" data-i="${i}" data-v="${v+1}" ${v===max?'disabled':''}>+</button></div></div>`
  }).join('')
  return
  }
@@ -800,7 +878,7 @@ function updateC(){
  $('balance').textContent=`After actives: ${C.cp-activeCost} board points · ${54-active.used-(used-requiredUsed)} Arcana levels. Spent on passives: ${spent-activeCost} board points · ${requiredUsed-active.used} Arcana levels. Card slots may limit use. Levels gained along active routes count automatically.`
  const list=db[job.value]
  const displayOrder=[...C.order.filter(i=>i<12).sort((a,b)=>a-b),...C.order.filter(i=>i>=12)]
- $('out').innerHTML=`<div class="metrics"><div><small>Targets met</small><strong>${score.slice(0,-2).filter(n=>!n).length} / ${C.order.length}</strong></div><div><small>Board points${saved?' · −'+saved:''}</small><strong>${spent} / ${C.cp}</strong></div><div><small>Arcana levels</small><strong>${used} / 54</strong></div></div>`+(C.order.length?compactC||!C.order.some(i=>i>=12)?'':'<p>Use the arrows to change passive skill priority.</p>':'<p>Choose your first target to see the recommended cards and routes.</p>')+displayOrder.map((i,pos)=>{
+ $('out').innerHTML=`<div class="metrics"><div><small>Targets met</small><strong>${score.slice(0,-2).filter(n=>!n).length} / ${C.order.length}</strong></div><div><small>Board points${saved?' · −'+saved:''}</small><strong>${spent} / ${C.cp}</strong></div><div><small>Arcana levels</small><strong>${used} / 54</strong></div></div>`+(C.order.length?compactC||!C.order.some(i=>i>=12)?'':'<p>Drag passives to change their priority.</p>':'<p>Choose your first target to see the recommended cards and routes.</p>')+displayOrder.map((i,pos)=>{
  const j=C.order.indexOf(i)
  let nums=[baseC(i),C.g[i]||0,levels[i],a.get(i)||0],sum=nums.reduce((s,n)=>s+n,0),colors=['#a5abba','#e8bf79','#67c5fa','#72dfc4']
  const first=pos===0||(i>=12&&displayOrder[pos-1]<12)
@@ -811,9 +889,9 @@ function updateC(){
  const sign=i>=12?'+':''
  const source=[i<12&&nums[1]?'Gear +'+nums[1]:'',nums[2]?'Board +'+nums[2]:'',nums[3]?'Arcana +'+nums[3]:''].filter(Boolean).join(' · ')||'–'
  const actions=[-1,1].map(d=>same(j+d)?`<button title="Move ${d<0?'up':'down'}" aria-label="Move ${list[i]} ${d<0?'up':'down'}" data-i="${i}" data-d="${d}"><svg width="13" height="13" viewBox="0 0 16 16" style="transform:rotate(${d===1?180:0}deg)"><path d="M2 10L8 4L14 10" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`:'<i></i>').join('')
- return header+`<div class="lineC"><span class="nameC">${skillIcon(i)}${list[i]}</span><span>${i<12?(nums[1]?'+'+nums[1]:'<span style="color:var(--muted)">–</span>'):''}</span><span>${nums[2]?'+'+nums[2]:'<span style="color:var(--muted)">–</span>'}</span><span>${nums[3]?'+'+nums[3]:'<span style="color:var(--muted)">–</span>'}</span><b class="totalC" style="color:${color}">${sign}${sum} / ${sign}${C.t[i]}<em class="shortC">${score[j]?' (−'+(-score[j])+')':''}</em></b><span class="missingC" style="color:${color}">${score[j]?-score[j]:'✓'}</span><div class="actionsC">${actions}<button data-i="${i}" aria-label="Remove ${list[i]}" title="Remove">×</button></div><div class="sourcesC">${source}</div></div>`
+ return header+`<div class="lineC" ${dragAttr(i)}><span class="nameC">${gripP(i)}${skillIcon(i)}${list[i]}</span><span>${i<12?(nums[1]?'+'+nums[1]:'<span style="color:var(--muted)">–</span>'):''}</span><span>${nums[2]?'+'+nums[2]:'<span style="color:var(--muted)">–</span>'}</span><span>${nums[3]?'+'+nums[3]:'<span style="color:var(--muted)">–</span>'}</span><b class="totalC" style="color:${color}">${sign}${sum} / ${sign}${C.t[i]}<em class="shortC">${score[j]?' (−'+(-score[j])+')':''}</em></b><span class="missingC" style="color:${color}">${score[j]?-score[j]:'✓'}</span><div class="actionsC">${actions}<button data-i="${i}" aria-label="Remove ${list[i]}" title="Remove">×</button></div><div class="sourcesC">${source}</div></div>`
  }
- return (first?`<h3>${i>=12?'Passive':'Active'} skills</h3>`:'')+`<div class="planrow"><div class="flex">${skillIcon(i)}<b>${list[i]}</b><span class="push" style="color:${score[j]?'#ffab85':'var(--mint)'}">${i>=12?"+":""}${sum} / ${i>=12?"+":""}${C.t[i]} ${score[j]?(-score[j])+' missing':'✓'}</span>${[-1,1].map(d=>same(j+d)?`<button data-i="${i}" data-d="${d}"><svg width="14" height="14" viewBox="0 0 16 16" style="transform:rotate(${d===1?180:0}deg)"><path d="M2 10L8 4L14 10" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`:'').join('')}<button data-i="${i}" title="Remove">×</button></div><div class="track">${nums.map((n,k)=>`<i style="width:${100*n/Math.max(sum,C.t[i])}%;background:${colors[k]}"></i>`).join('')}</div><div class="flex">${nums.map((n,k)=>(i>=12&&k<2)||(k>0&&!n)?'':`<span style="color:${colors[k]}">${['Base ','Gear +','Board +','Arcana +'][k]}${n}</span>`).join('')}</div></div>`
+ return (first?`<h3>${i>=12?'Passive':'Active'} skills</h3>`:'')+`<div class="planrow" ${dragAttr(i)}><div class="flex">${gripP(i)}${skillIcon(i)}<b>${list[i]}</b><span class="push" style="color:${score[j]?'#ffab85':'var(--mint)'}">${i>=12?"+":""}${sum} / ${i>=12?"+":""}${C.t[i]} ${score[j]?(-score[j])+' missing':'✓'}</span>${[-1,1].map(d=>same(j+d)?`<button data-i="${i}" data-d="${d}"><svg width="14" height="14" viewBox="0 0 16 16" style="transform:rotate(${d===1?180:0}deg)"><path d="M2 10L8 4L14 10" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`:'').join('')}<button data-i="${i}" title="Remove">×</button></div><div class="track">${nums.map((n,k)=>`<i style="width:${100*n/Math.max(sum,C.t[i])}%;background:${colors[k]}"></i>`).join('')}</div><div class="flex">${nums.map((n,k)=>(i>=12&&k<2)||(k>0&&!n)?'':`<span style="color:${colors[k]}">${['Base ','Gear +','Board +','Arcana +'][k]}${n}</span>`).join('')}</div></div>`
  }).join('')
  // Keep solver IDs stable. Promote only cards with one usable active slot left.
  const cardOrder=[4,0,1,2,3,5]
