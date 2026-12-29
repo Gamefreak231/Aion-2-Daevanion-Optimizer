@@ -217,8 +217,15 @@ body>header.arc-header{width:calc(100% - var(--bar,0px));margin-left:max(0px,cal
 #combo .dragGhost{display:flex;align-items:center;gap:10px;padding:0 12px;position:fixed;pointer-events:none;z-index:1000;background:var(--panel);border:1px solid var(--mint);border-radius:8px;box-shadow:0 6px 18px #0008;color:var(--mint);font-size:13px}
 #combo .dragGhost img{width:24px;height:24px}
 #combo .skillrow.targetLabels{border:0;padding:4px 0 10px}
-#combo .targetLabels small{margin:0;text-align:right}
-#combo .targetLabels small:last-child{text-align:left}
+#combo #activeRows{--level-width:36px;--level-gap:4px;--gear-width:58px}
+@media(max-width:540px){#combo #activeRows{--level-width:27px;--gear-width:48px}}
+#combo #activeRows .skillrow{grid-template-columns:var(--icon-width,32px) minmax(0,1fr) calc(3 * var(--level-width) + 2 * var(--level-gap)) var(--gear-width)}
+@media(max-width:540px){#combo #activeRows{--icon-width:26px}}
+#combo #activeRows .skillrow .flex{gap:var(--level-gap);flex-wrap:nowrap}
+#combo #activeRows button[data-v]{width:var(--level-width)}
+#combo .targetLabels small{margin:0;text-align:center}
+#combo .targetLabels small:nth-child(2){color:var(--gold)}
+#combo .targetLabels small:last-child{color:var(--mint)}
 #combo .targetLabels small:first-child{grid-column:span 2;text-align:left}
 #combo #toBoard{border-color:var(--gold);color:var(--gold);background:#edca8d12;font-weight:600}
 #combo #toBoard:hover{background:#edca8d28}
@@ -571,7 +578,7 @@ function openCombo(){
  combined=true;$('combo').hidden=false;$('arcPane').hidden=true
  $('arcTab').setAttribute('aria-pressed',false);$('comboTab').setAttribute('aria-pressed',true)
  document.title=$('title').textContent='Combined Optimizer'
- $('version').textContent='AION 2 · COMBINED 0.32'
+ $('version').textContent='AION 2 · COMBINED 0.33'
  initCombo()
 }
 function leaveCombo(){
@@ -754,7 +761,7 @@ function pick(){
  const v=C.t[i]||0,max=12+graph.reduce((t,b)=>t+b.nodes.reduce((u,n)=>u+(n.i===i?n.skill.level:0),0),0)
  return `<div class="skillrow passiveRow" ${dragAttr(i)}><div class="moveP">${moves}</div><span class="dragIcon">${gripP(i)}${skillIcon(i)}</span><span>${s}</span><div class="flex"><button data-ignore="${i}" aria-label="Ignore Board for ${s}" aria-pressed="${C.ignoreBoard.includes(i)}" title="Use Arcana without spending extra board points for this skill.">Ignore Board</button><button aria-label="Decrease ${s}" data-i="${i}" data-v="${v-1}" ${v?'':'disabled'}>−</button><select aria-label="${s} bonus" data-i="${i}">${Array.from({length:max+1},(_,x)=>`<option value="${x}" ${v===x?'selected':''}>+${x}</option>`).join('')}</select><button aria-label="Increase ${s}" data-i="${i}" data-v="${v+1}" ${v===max?'disabled':''}>+</button></div></div>`
  }).join('')
- $('activeRows').innerHTML='<div class="skillrow targetLabels"><small>Skill</small><small>Target level</small><small>Gear</small></div>'+db[job.value].map((s,i)=>i>=12?'':`<div class="skillrow">${skillIcon(i)}<span>${s}</span><div class="flex">${[12,16,20].map(v=>`<button data-i="${i}" data-v="${v}" class="${C.t[i]===v?'on':''}">${v}</button>`).join('')}</div><select class="gear" aria-label="${s} gear" data-i="${i}">${Array.from({length:5},(_,v)=>`<option value="${v}" ${v===(C.g[i]||0)?'selected':''}>+${v}</option>`).join('')}</select></div>`).join('')
+ $('activeRows').innerHTML='<div class="skillrow targetLabels"><small>Skill</small><small>Target Level</small><small>Gear</small></div>'+db[job.value].map((s,i)=>i>=12?'':`<div class="skillrow">${skillIcon(i)}<span>${s}</span><div class="flex">${[12,16,20].map(v=>`<button data-i="${i}" data-v="${v}" class="${C.t[i]===v?'on':''}">${v}</button>`).join('')}</div><select class="gear" aria-label="${s} gear" data-i="${i}">${Array.from({length:5},(_,v)=>`<option value="${v}" ${v===(C.g[i]||0)?'selected':''}>+${v}</option>`).join('')}</select></div>`).join('')
 }
 $('act').onclick=()=>{pass=false;pick();checkBreakpoints()};$('pas').onclick=()=>{pass=true;pick()}
 $('next').onclick=()=>{pass=!pass;pick();checkBreakpoints();$('combo').scrollTop=0}
